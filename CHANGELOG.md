@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 - 2026-12-10
+No change for the EcoDrift / SmartDrift apart from one error message. The DC Runner part is not yet
+confirmed on a real pump - it fixes what could be found without one; feedback in issue #1.
+- DC Runner: a DC Runner 2.3 could not be added - "Cannot connect to the pump" although the port was open
+  (issue #1). The login most likely worked; the integration then waited for a status block of exactly the
+  length of the public datapoint schema (302 bytes), which was never checked on a real DC Runner. Now it
+  also asks for the status with 0x0090 (P0 without sequence number) and takes a status block of any length
+  from 2 bytes on, decoding as far as it goes (on/off and speed are the first two bytes).
+- If a DC Runner still sends no readable status, the setup is no longer blocked: the entry is created and
+  its diagnostics file shows what the pump sent (`p0_not_recognised`, `raw_status_length`,
+  `expected_status_length`). Please attach it to the issue.
+- An EcoDrift that accepts the login but sends no status now gets its own message instead of "Cannot
+  connect".
+- The DC Runner stays read only.
+
 ## 0.3.3 - 2026-11-17
 Packaging and documentation only, no change in the code.
 - Releases now carry the integration as a zip file (`aquamedic_local.zip`); HACS / the Marketplace

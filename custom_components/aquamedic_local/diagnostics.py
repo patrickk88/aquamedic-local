@@ -22,4 +22,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: PumpCon
         "module_firmware": c.firmware,
         "status": async_redact_data(dict(c.data or {}), TO_REDACT),
         "raw_status_hex": client.last_status.hex() if client.last_status else None,
+        "raw_status_length": len(client.last_status) if client.last_status else None,
+        "expected_status_length": client.schema.length if client.schema else None,
+        "status_length_confirmed": client.min_status is None,
+        "p0_not_recognised": list(client.unmatched),
     }

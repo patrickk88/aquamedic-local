@@ -32,7 +32,8 @@
       "login_failed": "Die Pumpe hat die Anmeldung abgelehnt.",
       "needs_binding": "Die Pumpe gibt ihren Passcode nicht heraus. Pumpe kurz stromlos machen oder die WLAN-Taste kurz drücken, dann erneut versuchen.",
       "unsupported": "Das ist ein Gizwits-Gerät, aber keine bekannte Aqua-Medic-Pumpe.",
-      "wrong_device": "Unter dieser Adresse antwortet eine andere Pumpe."
+      "wrong_device": "Unter dieser Adresse antwortet eine andere Pumpe.",
+      "no_status": "Die Pumpe hat die Anmeldung angenommen, aber keinen lesbaren Status geschickt. Bitte ein Issue öffnen und das Home-Assistant-Protokoll anhängen (dort steht, was die Pumpe geschickt hat)."
     },
     "abort": {
       "already_configured": "Diese Pumpe ist schon eingerichtet.",

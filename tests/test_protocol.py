@@ -131,6 +131,43 @@ def test_dc_runner():
     assert pr.PRODUCT_DC_RUNNER not in pr.WRITE_MAP and pr.PRODUCT_ECODRIFT in pr.WRITE_MAP
 
 
+def test_dc_runner_unconfirmed_length():
+    """Issue #1 (2026-12): a DC Runner 2.3 did not answer with the 302 bytes of the public schema. Its status is
+    taken at any length from 2 bytes on, also as the answer to 0x0090 (0x0091 without sequence number), and
+    decoded as far as it goes. The EcoDrift keeps its exact length."""
+    assert pr.frame_read_plain() == pr.build_packet(0x0090, b"\x02")
+    short = bytes([0b0000_0001, 65, 5])  # on, speed 65, feed time 5
+    assert pr.status_min_length(pr.PRODUCT_DC_RUNNER) == 2 and pr.status_min_length(PK) is None
+    s = pr.schema_for(pr.PRODUCT_DC_RUNNER)
+    # answer to 0x0090: 0x0091, action 3 directly
+    got = pr.status_from_p0(pr.CMD_P0_REPORT, bytes([pr.ACTION_READ_REPLY]) + short, s.length, 2)
+    assert got == short
+    # answer to 0x0093: 0x0094 with sequence number
+    assert pr.status_from_p0(pr.CMD_P0_REPLY, b"\x00\x00\x00\x01" + bytes([3]) + short, s.length, 2) == short
+    # too short, or no status action: nothing
+    assert pr.status_from_p0(pr.CMD_P0_REPORT, bytes([3, 1]), s.length, 2) is None
+    assert pr.status_from_p0(pr.CMD_P0_REPORT, bytes([9]) + short, s.length, 2) is None
+    d = pr.decode_status(pr.PRODUCT_DC_RUNNER, short)
+    assert d["power"] is True and d["speed"] == 65 and d["feed_time"] == 5
+    assert "device_time" not in d and d["schedule"] == [] and d["faults"] == {} and d["fault_active"] is False
+    # the full 302-byte block still decodes completely
+    full = bytearray(302); full[0] = 1; full[1] = 80
+    for i in range(48):
+        full[13 + 6 * i : 19 + 6 * i] = b"\xee" * 6
+    d = pr.decode_status(pr.PRODUCT_DC_RUNNER, bytes(full))
+    assert d["speed"] == 80 and "device_time" in d and len(d["faults"]) == 7
+    # EcoDrift: unchanged, exact length only
+    e = pr.schema_for(PK)
+    assert pr.status_from_p0(pr.CMD_P0_REPORT, bytes([4]) + ECODRIFT_STATUS[:-1], e.length) is None
+    assert pr.status_from_p0(pr.CMD_P0_REPORT, bytes([4]) + ECODRIFT_STATUS, e.length) == ECODRIFT_STATUS
+    try:
+        e.decode(ECODRIFT_STATUS[:100])
+    except pr.ProtocolError:
+        pass
+    else:
+        raise AssertionError("EcoDrift must not accept a short status")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for t in tests:

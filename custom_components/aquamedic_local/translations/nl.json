@@ -32,7 +32,8 @@
       "login_failed": "De pomp heeft de aanmelding geweigerd.",
       "needs_binding": "De pomp gaf zijn toegangscode niet vrij. Haal de stroom even van de pomp of druk kort op de wifi-knop en probeer het daarna opnieuw.",
       "unsupported": "Dit is een Gizwits-apparaat, maar geen bekende Aqua Medic-pomp.",
-      "wrong_device": "Op dit adres antwoordt een andere pomp."
+      "wrong_device": "Op dit adres antwoordt een andere pomp.",
+      "no_status": "De pomp heeft de aanmelding geaccepteerd, maar geen leesbare status gestuurd. Open een issue en voeg het Home Assistant-logboek toe (daarin staat wat de pomp stuurde)."
     },
     "abort": {
       "already_configured": "Deze pomp is al ingesteld.",

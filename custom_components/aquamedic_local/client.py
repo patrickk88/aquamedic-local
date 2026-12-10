@@ -7,6 +7,7 @@ Several clients may be logged in at the same time, so the app keeps working.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable
 import logging
 import socket
@@ -30,6 +31,15 @@ class PumpError(Exception):
 
 class NeedsBinding(PumpError):
     """The pump did not hand out its passcode (not in binding mode) and none is stored."""
+
+
+class NoStatus(PumpError):
+    """Login worked, but no status block came back (layout or request not understood)."""
+
+
+def _p0_note(cmd: int, payload: bytes) -> dict:
+    """A P0 packet that was not recognised as status - kept for the diagnostics (no secrets in P0)."""
+    return {"cmd": f"0x{cmd:04x}", "length": len(payload), "hex": payload[:600].hex()}
 
 
 async def _request(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, buf: pr.PacketBuffer,
@@ -64,19 +74,32 @@ async def async_probe(host: str, passcode: str | None = None, timeout: float = C
         info = pr.parse_info(await _request(reader, writer, buf, pr.frame_info_request(), pr.CMD_INFO_RESP))
         schema = pr.schema_for(info["product_key"])
         status = None
+        unmatched: list[dict] = []
         if schema is not None:
+            min_len = pr.status_min_length(info["product_key"])
             writer.write(pr.frame_read(1))
+            if min_len is not None:
+                writer.write(pr.frame_read_plain())
             await writer.drain()
-            async with asyncio.timeout(timeout):
-                while status is None:
-                    data = await reader.read(4096)
-                    if not data:
-                        raise PumpError("connection closed")
-                    for cmd, payload in buf.feed(data):
-                        status = pr.status_from_p0(cmd, payload, schema.length)
-                        if status is not None:
-                            break
-        return {"passcode": pc, "status": status, **info}
+            try:
+                async with asyncio.timeout(timeout):
+                    while status is None:
+                        data = await reader.read(4096)
+                        if not data:
+                            raise PumpError("connection closed")
+                        for cmd, payload in buf.feed(data):
+                            status = pr.status_from_p0(cmd, payload, schema.length, min_len)
+                            if status is not None:
+                                break
+                            if cmd in (pr.CMD_P0_REPLY, pr.CMD_P0_REPORT, pr.CMD_P0_SEND) and len(unmatched) < 10:
+                                unmatched.append(_p0_note(cmd, payload))
+            except TimeoutError:
+                _LOGGER.warning("%s: login ok, but no status block within %s s (product %s, expected %s bytes); "
+                                "P0 packets seen: %s", host, timeout, info["product_key"], schema.length, unmatched or "none")
+                if min_len is None:
+                    raise NoStatus("no status block") from None
+                # not confirmed product: let the setup go on, so the diagnostics can show what the pump sends
+        return {"passcode": pc, "status": status, "unmatched": unmatched, **info}
     finally:
         writer.close()
 
@@ -130,6 +153,8 @@ class PumpClient:
         self.connected = False
         self.last_data = 0.0
         self.last_status: bytes | None = None
+        self.min_status = pr.status_min_length(product_key)
+        self.unmatched: deque[dict] = deque(maxlen=20)  # P0 packets not recognised as status, for the diagnostics
         self._writer: asyncio.StreamWriter | None = None
         self._sn = 1
         self._stop = asyncio.Event()
@@ -192,6 +217,8 @@ class PumpClient:
             self._set_connected(True)
             self._last_rx = time.monotonic()
             writer.write(pr.frame_read(self._next_sn()))
+            if self.min_status is not None:
+                writer.write(pr.frame_read_plain())
             await writer.drain()
             ping = asyncio.ensure_future(self._heartbeat(writer))
             try:
@@ -228,10 +255,11 @@ class PumpClient:
     def _handle(self, cmd: int, payload: bytes) -> None:
         if cmd == pr.CMD_PONG:
             return
-        status = pr.status_from_p0(cmd, payload, self.schema.length) if self.schema else None
+        status = pr.status_from_p0(cmd, payload, self.schema.length, self.min_status) if self.schema else None
         if status is None:
             if cmd in (pr.CMD_P0_REPLY, pr.CMD_P0_REPORT, pr.CMD_P0_SEND) and len(payload) != 4:  # 4 bytes = write ack
                 _LOGGER.debug("%s: P0 cmd 0x%04x without status, %d bytes: %s", self.host, cmd, len(payload), payload[:16].hex())
+                self.unmatched.append({"at": round(time.time()), **_p0_note(cmd, payload)})
             return
         self.last_status = status
         self.last_data = time.monotonic()

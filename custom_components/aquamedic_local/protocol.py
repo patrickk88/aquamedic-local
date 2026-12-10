@@ -27,7 +27,8 @@ CMD_INFO_REQ = 0x0013
 CMD_INFO_RESP = 0x0014
 CMD_PING = 0x0015
 CMD_PONG = 0x0016
-CMD_P0_REPORT = 0x0091  # pushed by the device when something changed
+CMD_P0_READ = 0x0090  # client -> device, P0 without sequence number (only used for products not confirmed yet)
+CMD_P0_REPORT = 0x0091  # pushed by the device when something changed, also the answer to 0x0090
 CMD_P0_SEND = 0x0093  # client -> device, 4-byte sequence number + action + data
 CMD_P0_REPLY = 0x0094  # device -> client, answer to 0x0093
 
@@ -156,6 +157,12 @@ def frame_read(sn: int) -> bytes:
     return build_packet(CMD_P0_SEND, struct.pack(">I", sn & 0xFFFFFFFF) + bytes([ACTION_READ]))
 
 
+def frame_read_plain() -> bytes:
+    """Status request without sequence number (0x0090). A DC Runner owner's own integration reads it this way
+    (Issue #1, 2026-12); the EcoDrift is read with frame_read() as before."""
+    return build_packet(CMD_P0_READ, bytes([ACTION_READ]))
+
+
 def frame_write(sn: int, flags: bytes, data: bytes) -> bytes:
     return build_packet(CMD_P0_SEND, struct.pack(">I", sn & 0xFFFFFFFF) + bytes([ACTION_WRITE]) + flags + data)
 
@@ -213,27 +220,36 @@ def parse_info(payload: bytes) -> dict:
     return {"module": text(payload[0:8]), "firmware": text(payload[8:16]), "product_key": pk}
 
 
-def status_from_p0(cmd: int, payload: bytes, length: int) -> bytes | None:
+def status_from_p0(cmd: int, payload: bytes, length: int, min_length: int | None = None) -> bytes | None:
     """Status block out of a P0 packet from the device, or None.
 
     0x0094 carries the 4-byte sequence number before the action byte; 0x0091
     may or may not, so both shapes are tried against the expected length.
     The EcoDrift module (04020B25) pushes changes as 0x0093: sequence 0, then the
     device id as a length-prefixed string, then the report (action 0x04 + status).
+
+    With min_length (products whose status length is not confirmed on hardware), a
+    block of any length from min_length on is accepted; 0x0091 is then tried without
+    sequence number first, as the answer to 0x0090 comes that way.
     """
+    def ok(body: bytes) -> bool:
+        if not body or body[0] not in (ACTION_READ_REPLY, ACTION_REPORT):
+            return False
+        n = len(body) - 1
+        return n == length if min_length is None else n >= min_length
+
     if cmd == CMD_P0_SEND:
         if len(payload) < 6:
             return None
         n = struct.unpack(">H", payload[4:6])[0]
         body = payload[6 + n :]
-        if len(body) == 1 + length and body[0] in (ACTION_READ_REPLY, ACTION_REPORT):
-            return bytes(body[1:])
-        return None
+        return bytes(body[1:]) if ok(body) else None
     if cmd not in (CMD_P0_REPORT, CMD_P0_REPLY):
         return None
-    for off in (4, 0):
+    offsets = (0, 4) if (min_length is not None and cmd == CMD_P0_REPORT) else (4, 0)
+    for off in offsets:
         body = payload[off:]
-        if len(body) == 1 + length and body[0] in (ACTION_READ_REPLY, ACTION_REPORT):
+        if ok(body):
             return bytes(body[1:])
     return None
 
@@ -339,11 +355,15 @@ class Schema:
     def _byte_len(a: Attr) -> int:
         return (a.bit + a.length + 7) // 8 if a.unit == "bit" else a.length
 
-    def decode(self, data: bytes) -> dict[str, int | bool | bytes]:
-        if len(data) < self.length:
+    def decode(self, data: bytes, partial: bool = False) -> dict[str, int | bool | bytes]:
+        """Datapoints of a status block. partial: leave out what lies beyond a shorter block."""
+        if len(data) < self.length and not partial:
             raise ProtocolError(f"status too short: {len(data)} < {self.length}")
         out: dict[str, int | bool | bytes] = {}
         for a in self.attrs:
+            end = a.offset + (self._groups[a.offset] if a.unit == "bit" else a.length)
+            if end > len(data):
+                continue
             if a.unit == "bit":
                 word = int.from_bytes(data[a.offset : a.offset + self._groups[a.offset]], "big")
                 v = (word >> a.bit) & ((1 << a.length) - 1)
@@ -393,6 +413,18 @@ SCHEMAS: dict[str, Schema] = {
 
 def schema_for(product_key: str) -> Schema | None:
     return SCHEMAS.get(product_key)
+
+
+# Status layout confirmed on real hardware (exact length expected). For the others the
+# length comes from the public datapoint schema only, so any block of at least
+# MIN_STATUS[product] bytes is taken and decoded as far as it goes.
+CONFIRMED = {PRODUCT_ECODRIFT}
+MIN_STATUS = {PRODUCT_DC_RUNNER: 2}  # switch bits + motor speed
+
+
+def status_min_length(product_key: str) -> int | None:
+    """None = exact length (confirmed product), otherwise the smallest status block accepted."""
+    return None if product_key in CONFIRMED else MIN_STATUS.get(product_key, 1)
 
 
 # --- friendly values ----------------------------------------------------------------
@@ -449,7 +481,7 @@ def decode_status(product_key: str, data: bytes) -> dict | None:
     schema = schema_for(product_key)
     if schema is None:
         return None
-    raw = schema.decode(data)
+    raw = schema.decode(data, partial=product_key not in CONFIRMED)
     out: dict = {}
     if product_key == PRODUCT_ECODRIFT:
         out.update({
@@ -470,22 +502,22 @@ def decode_status(product_key: str, data: bytes) -> dict | None:
         })
         slots = [_ecodrift_slot(raw[f"AutoTime{i:02d}"]) for i in range(SLOTS)]
     else:
-        out.update({
-            "power": raw["SwitchON"],
-            "control": _enum(DC_CONTROL, int(raw["Mode"])),
-            "feed": raw["FeedSwitch"],
-            "timer": raw["TimerON"],
-            "auto_mode": _enum(DC_AUTO_MODES, raw["AutoMode"]),
-            "speed": raw["Motor_Speed"],
-            "feed_time": raw["FeedTime"],
-            "auto_speed": raw["AutoGears"],
-            "auto_feed_time": raw["AutoFeedTime"],
-        })
-        ymd, hms = raw["YMDData"], raw["HMSData"]
-        if any(ymd):
+        # not confirmed on hardware: a shorter block leaves the later fields out
+        conv = {
+            "power": ("SwitchON", None), "control": ("Mode", lambda v: _enum(DC_CONTROL, int(v))),
+            "feed": ("FeedSwitch", None), "timer": ("TimerON", None),
+            "auto_mode": ("AutoMode", lambda v: _enum(DC_AUTO_MODES, v)), "speed": ("Motor_Speed", None),
+            "feed_time": ("FeedTime", None), "auto_speed": ("AutoGears", None), "auto_feed_time": ("AutoFeedTime", None),
+        }
+        for key, (name, fn) in conv.items():
+            if name in raw:
+                out[key] = fn(raw[name]) if fn else raw[name]
+        ymd, hms = raw.get("YMDData"), raw.get("HMSData")
+        if ymd and any(ymd):
             out["device_date"] = f"{ymd[0] * 100 + ymd[1]:04d}-{ymd[2]:02d}-{ymd[3]:02d}"
-        out["device_time"] = f"{hms[1]:02d}:{hms[2]:02d}:{hms[3]:02d}"
-        slots = [_dc_slot(raw[f"AutoTime{i:02d}"]) for i in range(SLOTS)]
+        if hms:
+            out["device_time"] = f"{hms[1]:02d}:{hms[2]:02d}:{hms[3]:02d}"
+        slots = [_dc_slot(raw[k]) for i in range(SLOTS) if (k := f"AutoTime{i:02d}") in raw]
     out["schedule"] = [dict(slot=i, **s) for i, s in enumerate(slots) if s]
     _faults_out(raw, out)
     return out

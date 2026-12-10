@@ -27,3 +27,4 @@ jobs:
         with:
           python-version: "3.13"
       - run: python tests/test_protocol.py
+      - run: python tests/test_client_dc.py

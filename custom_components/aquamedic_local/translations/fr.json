@@ -32,7 +32,8 @@
       "login_failed": "La pompe a refusé l'authentification.",
       "needs_binding": "La pompe n'a pas fourni son code d'accès. Coupez puis rétablissez l'alimentation de la pompe ou appuyez brièvement sur son bouton Wi-Fi, puis réessayez.",
       "unsupported": "Il s'agit d'un appareil Gizwits, mais pas d'une pompe Aqua Medic connue.",
-      "wrong_device": "Une autre pompe répond à cette adresse."
+      "wrong_device": "Une autre pompe répond à cette adresse.",
+      "no_status": "La pompe a accepté la connexion mais n'a envoyé aucun état lisible. Ouvrez un ticket (issue) et joignez le journal de Home Assistant (il indique ce que la pompe a envoyé)."
     },
     "abort": {
       "already_configured": "Cette pompe est déjà configurée.",

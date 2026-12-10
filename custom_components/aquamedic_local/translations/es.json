@@ -32,7 +32,8 @@
       "login_failed": "La bomba rechazó el inicio de sesión.",
       "needs_binding": "La bomba no entregó su código de acceso. Desconecta la bomba de la corriente y vuelve a conectarla, o pulsa brevemente su botón Wi-Fi; luego inténtalo de nuevo.",
       "unsupported": "Es un dispositivo Gizwits, pero no una bomba Aqua Medic conocida.",
-      "wrong_device": "En esta dirección responde otra bomba."
+      "wrong_device": "En esta dirección responde otra bomba.",
+      "no_status": "La bomba aceptó el inicio de sesión, pero no envió un estado legible. Abre un issue y adjunta el registro de Home Assistant (indica lo que envió la bomba)."
     },
     "abort": {
       "already_configured": "Esta bomba ya está configurada.",

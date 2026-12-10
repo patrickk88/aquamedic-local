@@ -33,7 +33,7 @@ the pump's own cloud connection keep working; several clients can be logged in a
 | Device | Read | Control | Tested |
 |---|---|---|---|
 | **EcoDrift x.3 / SmartDrift x.1** | yes | yes - every control was confirmed on a real pump | EcoDrift 4.3 and 8.3, Wi-Fi module 04020B25 |
-| **DC Runner x.3** (return / skimmer pump) | yes | no - read only | untested, testers welcome |
+| **DC Runner x.3** (return / skimmer pump) | yes | no - read only | being tested since 0.4.0, testers welcome |
 
 <details>
 <summary><b>EcoDrift x.3 / SmartDrift x.1</b> (Gizwits product <code>63632f49…</code>)</summary>

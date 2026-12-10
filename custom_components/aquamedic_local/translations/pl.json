@@ -32,7 +32,8 @@
       "login_failed": "Pompa odrzuciła logowanie.",
       "needs_binding": "Pompa nie przekazała kodu dostępu. Na chwilę odłącz pompę od zasilania lub krótko naciśnij jej przycisk Wi-Fi, a następnie spróbuj ponownie.",
       "unsupported": "To urządzenie Gizwits, ale nie jest to znana pompa Aqua Medic.",
-      "wrong_device": "Pod tym adresem odpowiada inna pompa."
+      "wrong_device": "Pod tym adresem odpowiada inna pompa.",
+      "no_status": "Pompa przyjęła logowanie, ale nie wysłała czytelnego stanu. Otwórz zgłoszenie (issue) i dołącz dziennik Home Assistant (widać w nim, co wysłała pompa)."
     },
     "abort": {
       "already_configured": "Ta pompa jest już skonfigurowana.",

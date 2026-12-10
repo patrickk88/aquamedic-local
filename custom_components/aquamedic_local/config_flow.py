@@ -15,7 +15,7 @@ from homeassistant.const import CONF_HOST, CONF_NAME
 from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig
 
 from . import protocol as pr
-from .client import NeedsBinding, PumpError, async_discover, async_probe
+from .client import NeedsBinding, PumpError, async_discover, async_probe, NoStatus
 from .const import CONF_DID, CONF_MAC, CONF_PASSCODE, CONF_PRODUCT_KEY, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +33,9 @@ async def _identify(host: str, errors: dict[str, str]) -> tuple[dict, dict] | No
         info = await async_probe(host)
     except NeedsBinding:
         errors["base"] = "needs_binding"
+        return None
+    except NoStatus:
+        errors["base"] = "no_status"
         return None
     except PumpError:
         errors["base"] = "login_failed"
